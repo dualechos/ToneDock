@@ -1,14 +1,35 @@
-<p align="center"><img src="icon/preview.png" width="520" alt="ToneDock icon"></p>
+<h1 align="center">
+  <img src="docs/images/hero.png" alt="ToneDock: every sound on your PC, exactly where you want it">
+</h1>
 
-# ToneDock
+<p align="center">
+  A small glass volume mixer that lives in the Windows 11 tray.<br>
+  One click to switch outputs. Volume, output and EQ for every app.
+</p>
 
-A small glass volume mixer that lives in the Windows 11 tray.
+<p align="center">
+  <a href="#install">Install</a> &nbsp;·&nbsp; <a href="#use">Use</a> &nbsp;·&nbsp; <a href="#how-the-eq-works">How the EQ works</a> &nbsp;·&nbsp; <a href="#build">Build</a>
+</p>
+
+<p align="center"><img src="docs/images/demo.gif" width="800" alt="Switching to the TV and back, then giving the music app its own EQ"></p>
+
+## What it does
 
 - **One click to switch** between headphones, speakers and TV. Middle-click the tray icon to jump back to the previous one.
 - **Per-app volume** from 0 to 200 %.
 - **Per-app output.** Send one app to your headphones and leave the rest on the TV. Windows remembers it.
 - **Per-app 10-band EQ**, with presets and your own saved presets.
-- **Small.** One .exe of about 0.6 MB. No installer, no driver, no runtime, no third-party code, no network code.
+- **Small.** One .exe of about 0.6 MB, 0 % CPU while the panel is closed and no EQ is on. No installer, no driver, no runtime, no third-party code, no network code.
+
+![An EQ for just one app](docs/images/card-eq.png)
+
+![Music here, game there](docs/images/card-outputs.png)
+
+![Make it yours](docs/images/card-settings.png)
+
+![Six colors](docs/images/colors.png)
+
+<sub>Drawn by the app itself, with made-up devices and apps.</sub>
 
 ## Install
 
@@ -39,6 +60,9 @@ Needs Windows 11, Microsoft's C++ Build Tools and the Windows SDK.
     build.cmd test      builds build\enginetest.exe, which measures the EQ on an output you name (it mutes it first)
 
 The icon is rendered by `icon\make_icon_blender.py` in Blender and packed by `tools\make-icon.ps1`.
+
+The pictures on this page: `build.cmd screens` draws the app with made-up data, `graphics\make_backdrops.py` renders the background in Blender,
+and `graphics\compose.py` puts them together. That last one needs Python with Pillow. The app itself needs none of this.
 
 ## How the EQ works
 

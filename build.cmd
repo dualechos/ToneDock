@@ -17,5 +17,9 @@ if "%1"=="test" (
   cl %CF% "/Fo%OBJ%\\" /Febuild\enginetest.exe tests\enginetest.cpp src\engine.cpp %LF% %LIBS%
   exit /b
 )
+if "%1"=="screens" (
+  cl %CF% "/Fo%OBJ%\\" /Febuild\screens.exe graphics\screens.cpp src\config.cpp src\engine.cpp %LF% %LIBS% windowscodecs.lib
+  exit /b
+)
 rc /nologo /fo "%OBJ%\app.res" src\app.rc || exit /b 1
 cl %CF% "/Fo%OBJ%\\" /FeToneDock.exe src\main.cpp src\ui.cpp src\audio.cpp src\engine.cpp src\config.cpp "%OBJ%\app.res" %LF% /SUBSYSTEM:WINDOWS %LIBS%
