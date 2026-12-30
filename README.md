@@ -19,7 +19,7 @@
 - **Per-app volume** from 0 to 200 %.
 - **Per-app output.** Send one app to your headphones and leave the rest on the TV. Windows remembers it.
 - **Per-app 10-band EQ**, with presets and your own saved presets.
-- **Small.** One .exe of about 0.6 MB, 0 % CPU while the panel is closed and no EQ is on. No installer, no driver, no runtime, no third-party code, no network code.
+- **Small.** One .exe of about 0.6 MB, No measurable CPU use while the panel is closed and no EQ is on. No installer, no driver, no runtime, no third-party code, no network code.
 
 ![An EQ for just one app](docs/images/card-eq.png)
 
@@ -61,7 +61,7 @@ Needs Windows 11, Microsoft's C++ Build Tools and the Windows SDK.
     build.cmd           builds ToneDock.exe
     build.cmd test      builds build\enginetest.exe, which measures the EQ on an output you name (it mutes it first)
 
-The build is repeatable: with the same compiler and SDK version, the same code gives the same file, byte for byte. Each release lists its
+The build is repeatable: with the compiler and SDK versions listed in the release, the same code gave the same file, byte for byte, in every folder we tried. Each release lists its
 SHA-256 and the versions used, so you can build that tag yourself and compare.
 
 The icon is rendered by `icon\make_icon_blender.py` in Blender and packed by `tools\make-icon.ps1`.
@@ -77,17 +77,17 @@ Apps without EQ or boost keep playing the normal way.
 
 Good to know:
 
-- **EQ and boost are new.** They passed the measurements in `tests`, but have not been tried with many real apps yet. If one crackles, echoes or goes quiet, turn its EQ off and please open an issue.
+- **EQ and boost are new.** They passed the measurements in `tests`, but have not been tried with many real apps yet. If one crackles, echoes or goes quiet, turn its EQ off, set its volume to 100 % or less, and please open an issue.
 - **It needs one spare output**, for example an unused S/PDIF or monitor output. The panel shows which one is in use. With only one output everything else still works, EQ and boost do not.
 - ToneDock avoids your main device, your calls device, outputs that are playing something, and anything Windows reports as headphones. Windows does not always describe devices correctly. If it picks the wrong one, choose another under Settings, or right-click your headphones and pick "Show as headphones".
-- **Try EQ and boost at a low volume first.** The limiter stops distortion, it does not protect your ears.
+- **Try EQ and boost at a low volume first.** The limiter keeps the peaks in check, it does not protect your ears.
 - EQ adds a short delay, roughly 50 ms. Fine for music. For games or video, leave EQ off for that app.
 - EQ output is stereo. The capture includes helper programs that the app itself starts.
 - Some apps only move to another output after a restart. The panel says so.
 - Apps that pick their own output, take exclusive control of it, or block capture cannot be EQ'd.
 - If ToneDock quits or crashes, a small waiting copy of it moves the apps back. This can take a moment. If an app was closed at that time, the copy waits until that app has been opened once.
 - After a power cut it tries the same at the next sign-in. If an app ever stays silent: Windows Settings > System > Sound > Volume mixer > Reset, and check that no output is left muted.
-- Turn EQ off everywhere and quit ToneDock before you delete it.
+- Turn EQ off everywhere, set boosted apps back to 100 %, and quit ToneDock before you delete it.
 - Switching devices and per-app output use two Windows interfaces that Microsoft does not document (`IPolicyConfig` and the `AudioPolicyConfig` factory). Their identifiers and layout are publicly known from community reverse engineering. A Windows update could change them.
 - App icons and names are only read from paths on local drives.
 

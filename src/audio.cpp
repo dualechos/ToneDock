@@ -330,19 +330,24 @@ bool wantsEngine(const wstring& key, const AppCfg& c) {
     return c.eq || c.vol > 1 || (audio::panelOpen && c.parked);     // while the panel is open keep it, so sliding past 100 % has no gap
 }
 
-// Parked app: keep its Windows volume and our slider the same. Only a session whose own volume moved since we last
-// set it counts as the user's wish; one that merely still has an older value is brought in line.
+// Parked app: keep its Windows volume and our slider the same. A session counts as the user's wish only if its own
+// volume moved since we last set it. While the app is playing, only what can be heard counts, and if several moved
+// at once the quietest wins. All the others are then brought in line.
 void adopt(App& a, AppCfg& c) {
+    bool playing = false; float wish[2] = { -1, -1 };              // quietest change among idle and among playing sessions
     for (auto& s : a.s) {
-        float v = 0; auto k = g_known.find(s.id); if (s.dev != g_park || k == g_known.end() || FAILED(s.vol->GetMasterVolume(&v)) || fabsf(v - k->second) < .004f) continue;
-        k->second = v; if (fabsf(v - ownVol(c)) < .004f) continue;
-        const bool down = v < ownVol(c); c.vol = v; audio::pushEq(a.key); if (down) g_cfg.save(); else SetTimer(g_wnd, 4, 1000, nullptr);
+        float v = 0; AudioSessionState st = s.st; if (s.dev != g_park) continue;
+        s.ctl->GetState(&st); const bool on = st == AudioSessionStateActive; playing |= on;
+        auto k = g_known.find(s.id); if (k == g_known.end() || FAILED(s.vol->GetMasterVolume(&v)) || fabsf(v - k->second) < .004f) continue;
+        if (wish[on] < 0 || v < wish[on]) wish[on] = v;
     }
+    const float v = wish[playing];
+    if (v >= 0 && fabsf(v - ownVol(c)) >= .004f) { const bool down = v < ownVol(c); c.vol = v; audio::pushEq(a.key); if (down) g_cfg.save(); else SetTimer(g_wnd, 4, 1000, nullptr); }
     const float want = ownVol(c);
     for (auto& s : a.s) {
-        float v = 0; if (s.dev != g_park || FAILED(s.vol->GetMasterVolume(&v))) continue;
-        if (fabsf(v - want) >= .004f) { setVol(s, want); if (FAILED(s.vol->GetMasterVolume(&v)) || fabsf(v - want) >= .01f) continue; }
-        g_known[s.id] = v;
+        float x = 0; if (s.dev != g_park || FAILED(s.vol->GetMasterVolume(&x))) continue;
+        if (fabsf(x - want) >= .004f) { setVol(s, want); if (FAILED(s.vol->GetMasterVolume(&x)) || fabsf(x - want) >= .01f) continue; }
+        g_known[s.id] = x;
     }
 }
 
@@ -489,7 +494,17 @@ int repair() {
     if (g_cfg.parks.empty() && (g_cfg.anyParked() || !g_settle.empty())) {       // only apps left, and none of them open: nothing to do yet
         bool work = false; std::set<wstring> open; for (auto& p : processes()) open.insert(p.exe);
         for (auto& [k, c] : g_cfg.apps) if (c.parked || c.settle) work |= open.count(lower(stem(c.path))) || g_touched.count(k);
-        g_open = work; if (!work) return REPAIR_WAIT;
+        g_open = work;
+        if (!work) {
+            // An app that was uninstalled will never open again. Windows keeps its choice per program file, so there is nothing left to undo.
+            static std::map<wstring, int> missing; bool gone = false;
+            for (auto& [k, c] : g_cfg.apps) if ((c.parked || c.settle) && localFile(c.path)) {
+                SetLastError(0); const bool no = GetFileAttributesW(c.path.c_str()) == INVALID_FILE_ATTRIBUTES && (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND);
+                if (!no) missing.erase(k); else if (++missing[k] >= 60) { c.parked = false; settleDone(k); gone = true; }      // missing for two minutes, so not just being updated
+            }
+            if (gone && !g_cfg.save()) return REPAIR_WAIT;
+            return g_cfg.anyParked() || !g_settle.empty() ? REPAIR_WAIT : REPAIR_DONE;
+        }
     } else g_open = true;
     for (auto& [k, c] : g_cfg.apps) if (c.parked && unpark(k, c)) dirty = true;
     if (!g_settle.empty()) { const size_t n = g_settle.size(); settle(dirty ? 1000 : 0); dirty |= g_settle.size() != n; }

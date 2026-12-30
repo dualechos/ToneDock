@@ -1,6 +1,7 @@
 // End-to-end test of the EQ engine. Usage:
 //   enginetest.exe "<part of an output's name>"   Measures the engine on that output. It is muted first and put back after.
 //   enginetest.exe --player [seconds] [two]       "two" adds a second, idle session. A very quiet tone (-66 dB) on the main device, to try the app itself with.
+//   enginetest.exe --sessions [playing idle]      Lists the sessions of player and ToneDock, or sets the player's volumes (0 to 1).
 // The tone player and the measuring part are two separate children: a capture of a process includes its children.
 #include "../src/app.h"
 #include <functiondiscoverykeys_devpkey.h>
@@ -55,9 +56,24 @@ static int measure(DWORD pid, const wchar_t* name) {
     unsigned u0 = e.underruns; FILETIME c, ex, k0, us0, k1, us1; auto q = [](FILETIME f) { return ((ULONGLONG)f.dwHighDateTime << 32 | f.dwLowDateTime) / 1e7; }; for (auto& b : par->db) b = 3; GetProcessTimes(GetCurrentProcess(), &c, &ex, &k0, &us0); Sleep(10000); GetProcessTimes(GetCurrentProcess(), &c, &ex, &k1, &us1);
     printf("CPU with all 10 bands: %.2f %% of one core\n", (q(k1) + q(us1) - q(k0) - q(us0)) * 10); check("still no dropouts", e.underruns == u0); e.stop(); printf("%d failed\n", bad); return bad;
 }
+// Lists the sound sessions of the test player and of ToneDock. With two numbers it also sets the player's playing and idle sessions.
+static int sessions(float playing, float idle) {
+    ComPtr<IMMDeviceCollection> c; UINT n = 0; if (FAILED(en->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &c))) return 1; c->GetCount(&n); ComPtr<IMMDevice> df; LPWSTR did = nullptr; en->GetDefaultAudioEndpoint(eRender, eMultimedia, &df); if (df) df->GetId(&did);
+    for (UINT i = 0; i < n; i++) {
+        ComPtr<IMMDevice> d; ComPtr<IAudioSessionManager2> m; ComPtr<IAudioSessionEnumerator> se; ComPtr<IAudioEndpointVolume> ev; BOOL mute = FALSE; int k = 0; LPWSTR id = nullptr; c->Item(i, &d); d->GetId(&id); d->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, 0, &ev); if (ev) ev->GetMute(&mute);
+        if (FAILED(d->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, 0, &m)) || FAILED(m->GetSessionEnumerator(&se))) continue; se->GetCount(&k); if (mute) printf(" MUTED:%u", i);
+        for (int j = 0; j < k; j++) {
+            ComPtr<IAudioSessionControl> s; ComPtr<IAudioSessionControl2> s2; ComPtr<ISimpleAudioVolume> v; DWORD pid = 0; AudioSessionState st; if (FAILED(se->GetSession(j, &s)) || FAILED(s.As(&s2)) || FAILED(s.As(&v)) || FAILED(s->GetState(&st)) || st == AudioSessionStateExpired) continue; s2->GetProcessId(&pid);
+            wchar_t p[1024] = L""; DWORD z = 1024; if (HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) { QueryFullProcessImageNameW(h, 0, p, &z); CloseHandle(h); } const bool mine = wcsstr(p, L"enginetest") != nullptr, on = st == AudioSessionStateActive; if (!mine && !(wcsstr(p, L"ToneDock.exe") && on)) continue;
+            if (mine && (on ? playing : idle) >= 0) v->SetMasterVolume(on ? playing : idle, 0); float f = 0; v->GetMasterVolume(&f); printf(" [%s output %u%s %s %.2f]", mine ? "player" : "ToneDock", i, did && !wcscmp(id, did) ? "(main)" : "", on ? "PLAYING" : "idle", f);
+        }
+    }
+    puts(""); return 0;
+}
 int wmain(int ac, wchar_t** av) {
     setvbuf(stdout, nullptr, _IONBF, 0); CoInitializeEx(0, COINIT_MULTITHREADED); if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), 0, CLSCTX_ALL, IID_PPV_ARGS(&en)))) return 99;
     if (ac > 3 && !wcscmp(av[1], L"--measure")) return measure(wcstoul(av[2], 0, 10), av[3]);
+    if (ac > 1 && !wcscmp(av[1], L"--sessions")) return sessions(ac > 2 ? (float)_wtof(av[2]) : -1, ac > 3 ? (float)_wtof(av[3]) : -1);
     if (ac > 1 && !wcscmp(av[1], L"--player")) {
         ComPtr<IAudioClient> idle; if (ac > 3) { idle = activate(L"{E6327CAD-DCEC-4949-AE8A-991E976A79D2}", nullptr); GUID g; CoCreateGuid(&g); auto f = fmt(); if (idle) idle->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, 1000000, 0, &f, &g); }     // a second session that never plays
         play(activate(L"{E6327CAD-DCEC-4949-AE8A-991E976A79D2}", nullptr), nullptr, (ac > 2 ? wcstoul(av[2], 0, 10) : 60) * 1000, nullptr, .0005, 1); return 0; }
