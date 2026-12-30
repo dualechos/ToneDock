@@ -33,6 +33,8 @@
 
 ## Install
 
+> **The download is on its way.** A final version is being checked. Until then you can build it yourself, see [Build](#build).
+
 Download `ToneDock.exe` from the Releases page, put it where you want to keep it, and open it. For the EQ it needs Windows 11 and one output you are not using.
 
 Windows may show "Windows protected your PC", because the file is not signed. You can also build it yourself, see below.
