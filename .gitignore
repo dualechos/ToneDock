@@ -1,0 +1,4 @@
+build/
+ToneDock.exe
+*.obj
+settings.txt
