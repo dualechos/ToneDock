@@ -22,7 +22,9 @@ void autostartSet(bool on) {
 static void autostartFollow() {                     // the program was moved: keep "Start with Windows" working
     // Only when the entry is the exact place we last ran from, and that drive is there but the file is gone.
     wstring v = autostartValue(), was = g_cfg.promoted; if (was.size() < 4 || was[1] != L':' || autostartGet() || _wcsnicmp(v.c_str(), (L"\"" + was + L"\"").c_str(), was.size() + 2)) return;
-    if (GetFileAttributesW(was.substr(0, 3).c_str()) != INVALID_FILE_ATTRIBUTES && GetFileAttributesW(was.c_str()) == INVALID_FILE_ATTRIBUTES) autostartSet(true);
+    if (GetFileAttributesW(was.substr(0, 3).c_str()) != INVALID_FILE_ATTRIBUTES && GetFileAttributesW(was.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        const DWORD e = GetLastError(); if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) autostartSet(true);      // gone, not just out of reach
+    }
 }
 bool hotkeyApply() {
     static int now = 0; static bool ok = true; const int want = g_cfg.set.hotkey; if (now == want) return ok;
@@ -118,12 +120,13 @@ bool repairAtLogon(bool on) {                       // covers a power cut
 }
 static int repairLoop() {
     HANDLE m = CreateMutexW(nullptr, FALSE, L"Local\\ToneDockSingle"); if (!m || FAILED(RoInitialize(RO_INIT_MULTITHREADED))) return 1;
-    int bad = 0; for (bool ready = false;;) {
+    int bad = 0, quick = 40, round = 0; for (bool ready = false;;) {
         DWORD w = WaitForSingleObject(m, 0); if (w != WAIT_OBJECT_0 && w != WAIT_ABANDONED) return 0;      // ToneDock itself is running and takes care of it
         const bool have = g_cfg.load(true); ready = ready || audio::init(nullptr); const int r = have && ready ? audio::repair() : audio::REPAIR_WAIT;
         repairAtLogon(r != audio::REPAIR_DONE); ReleaseMutex(m); if (r != audio::REPAIR_WAIT) return 0;
         bad = have && ready ? 0 : bad + 1; if (bad > 60) return 1;                          // not readable for two minutes: leave it to the next logon
-        SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1); Sleep(audio::settling() ? 300 : 2000);
+        if (!round++) SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
+        Sleep(audio::settling() && quick-- > 0 ? 300 : round < 60 ? 2000 : 4000);
     }
 }
 static int guard(const wchar_t* args) {             // gets two handles from its parent: the parent itself, and "I am ready"
@@ -152,7 +155,7 @@ bool guardReady() {
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);   // only load Windows' own libraries, never one sitting next to the program
     if (!wcsncmp(cmd, L"--guard ", 8)) return guard(cmd + 8);
-    if (!wcscmp(cmd, L"--repair")) return repairLoop();
+    if (!wcsncmp(cmd, L"--repair", 8)) return repairLoop();
     HANDLE one = CreateMutexW(nullptr, FALSE, L"Local\\ToneDockSingle"); if (!one) return 1;
     auto mine = [&](DWORD ms) { DWORD r = WaitForSingleObject(one, ms); return r == WAIT_OBJECT_0 || r == WAIT_ABANDONED; };
     if (!mine(0)) {

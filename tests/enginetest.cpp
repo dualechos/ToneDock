@@ -1,6 +1,6 @@
 // End-to-end test of the EQ engine. Usage:
 //   enginetest.exe "<part of an output's name>"   Measures the engine on that output. It is muted first and put back after.
-//   enginetest.exe --player [seconds]             A very quiet tone (-66 dB) on the main device, to try the app itself with.
+//   enginetest.exe --player [seconds] [two]       "two" adds a second, idle session. A very quiet tone (-66 dB) on the main device, to try the app itself with.
 // The tone player and the measuring part are two separate children: a capture of a process includes its children.
 #include "../src/app.h"
 #include <functiondiscoverykeys_devpkey.h>
@@ -58,7 +58,9 @@ static int measure(DWORD pid, const wchar_t* name) {
 int wmain(int ac, wchar_t** av) {
     setvbuf(stdout, nullptr, _IONBF, 0); CoInitializeEx(0, COINIT_MULTITHREADED); if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), 0, CLSCTX_ALL, IID_PPV_ARGS(&en)))) return 99;
     if (ac > 3 && !wcscmp(av[1], L"--measure")) return measure(wcstoul(av[2], 0, 10), av[3]);
-    if (ac > 1 && !wcscmp(av[1], L"--player")) { play(activate(L"{E6327CAD-DCEC-4949-AE8A-991E976A79D2}", nullptr), nullptr, (ac > 2 ? wcstoul(av[2], 0, 10) : 60) * 1000, nullptr, .0005, 1); return 0; }
+    if (ac > 1 && !wcscmp(av[1], L"--player")) {
+        ComPtr<IAudioClient> idle; if (ac > 3) { idle = activate(L"{E6327CAD-DCEC-4949-AE8A-991E976A79D2}", nullptr); GUID g; CoCreateGuid(&g); auto f = fmt(); if (idle) idle->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, 1000000, 0, &f, &g); }     // a second session that never plays
+        play(activate(L"{E6327CAD-DCEC-4949-AE8A-991E976A79D2}", nullptr), nullptr, (ac > 2 ? wcstoul(av[2], 0, 10) : 60) * 1000, nullptr, .0005, 1); return 0; }
     if (ac > 2 && !wcscmp(av[1], L"--tones")) { ComPtr<IAudioClient> a; auto d = dev(av[2]); if (d) d->Activate(__uuidof(IAudioClient), CLSCTX_ALL, 0, &a); play(a, nullptr, 120000, OpenEventW(SYNCHRONIZE, FALSE, L"Local\\ToneDockTestPause"), AMP, BANDS); return 0; }
     if (ac < 2) { puts("usage: enginetest \"<part of an output's name>\"  (it is muted during the test)"); return 1; }
     auto d = dev(av[1]); ComPtr<IAudioEndpointVolume> ev; BOOL was = FALSE, now = FALSE; if (!d || FAILED(d->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, 0, &ev)) || FAILED(ev->GetMute(&was)) || FAILED(ev->SetMute(TRUE, 0)) || FAILED(ev->GetMute(&now)) || !now) { puts("no such output, or it cannot be muted"); return 1; }

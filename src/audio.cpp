@@ -72,7 +72,7 @@ std::set<wstring> g_touched;                      // of those: a session on the 
 ULONGLONG g_settleAt = 0;
 std::set<wstring> g_settle;                       // apps just moved back that still need their volume confirmed
 ULONGLONG g_moving = 0;                           // when apps last left an old parking output
-std::set<wstring> g_known;                        // app sessions whose volume we have already set
+std::map<wstring, float> g_known;                 // app sessions whose volume we have set, and to what
 std::map<wstring, std::shared_ptr<EngineParams>> g_params;
 std::map<wstring, wstring> g_names;               // exe path -> readable name
 
@@ -163,7 +163,7 @@ void listDevices(EDataFlow flow, std::vector<Device>& v, bool open) {
     }
 }
 
-void setVol(Session& s, float v) { s.vol->SetMasterVolume(v, &kCtx); }
+void setVol(Session& s, float v) { if (SUCCEEDED(s.vol->SetMasterVolume(v, &kCtx))) { auto it = g_known.find(s.id); if (it != g_known.end()) it->second = v; } }
 float ownVol(const AppCfg& c) { return c.vol < 0 ? 1.0f : std::min(c.vol, 1.0f); }      // the part of the slider that is plain Windows volume
 
 bool cfgNeedsWatch() {
@@ -330,12 +330,20 @@ bool wantsEngine(const wstring& key, const AppCfg& c) {
     return c.eq || c.vol > 1 || (audio::panelOpen && c.parked);     // while the panel is open keep it, so sliding past 100 % has no gap
 }
 
-void adopt(App& a, AppCfg& c, Session& s) {        // parked app: keep its Windows volume and our slider the same
-    float v = 0; if (s.dev != g_park || FAILED(s.vol->GetMasterVolume(&v))) return;
-    const float want = ownVol(c); if (fabsf(v - want) < 0.004f) { g_known.insert(s.id); return; }
-    if (g_known.count(s.id)) {                                       // we had set it, so someone moved it in Windows' own mixer: that is the new volume
-        const bool down = v < want; c.vol = v; audio::pushEq(a.key); if (down) g_cfg.save(); else SetTimer(g_wnd, 4, 1000, nullptr);
-    } else { setVol(s, want); if (SUCCEEDED(s.vol->GetMasterVolume(&v)) && fabsf(v - want) < .01f) g_known.insert(s.id); }      // some volume Windows remembered from another day
+// Parked app: keep its Windows volume and our slider the same. Only a session whose own volume moved since we last
+// set it counts as the user's wish; one that merely still has an older value is brought in line.
+void adopt(App& a, AppCfg& c) {
+    for (auto& s : a.s) {
+        float v = 0; auto k = g_known.find(s.id); if (s.dev != g_park || k == g_known.end() || FAILED(s.vol->GetMasterVolume(&v)) || fabsf(v - k->second) < .004f) continue;
+        k->second = v; if (fabsf(v - ownVol(c)) < .004f) continue;
+        const bool down = v < ownVol(c); c.vol = v; audio::pushEq(a.key); if (down) g_cfg.save(); else SetTimer(g_wnd, 4, 1000, nullptr);
+    }
+    const float want = ownVol(c);
+    for (auto& s : a.s) {
+        float v = 0; if (s.dev != g_park || FAILED(s.vol->GetMasterVolume(&v))) continue;
+        if (fabsf(v - want) >= .004f) { setVol(s, want); if (FAILED(s.vol->GetMasterVolume(&v)) || fabsf(v - want) >= .01f) continue; }
+        g_known[s.id] = v;
+    }
 }
 
 bool inside0(App* a) {                             // were we opened from this app?
@@ -388,7 +396,7 @@ void reconcile() {
         a->route = c.route;
         if (!ok) { fail(a->key, 4); dropEngines(a->key); unpark(a->key, c); a->note = L"Windows does not allow moving this app"; dirty = true; continue; }
         if (moved || !g_parkedAt.count(a->key)) g_parkedAt[a->key] = now;
-        for (auto& s : a->s) adopt(*a, c, s);
+        adopt(*a, c);
         pushEq(a->key); parked.push_back(a);
     }
 
@@ -444,7 +452,7 @@ void reconcile() {
         if (late.empty() || now - g_moving >= 2500) left = releaseParks(g_park, dirty); else again = true;
     }
     if (left == MUTE_BUSY) again = true;
-    if (!g_settle.empty()) { const bool fresh = now - g_settleAt < 3000; settle(fresh ? 150 : 0); dirty = true; if (!g_settle.empty() && fresh) again = true; }     // later on, Windows tells us when the app plays
+    if (!g_settle.empty()) { const bool fresh = now - g_settleAt < 3000; const size_t n = g_settle.size(); settle(fresh ? 150 : 0); dirty |= g_settle.size() != n; if (!g_settle.empty() && fresh) again = true; }     // later on, Windows tells us when the app plays
     if (!g_cfg.anyParked() && g_cfg.parks.empty() && g_settle.empty()) repairAtLogon(false);
     if (again) SetTimer(g_wnd, 2, g_cfg.parks.size() > 1 && left != MUTE_BUSY ? 150 : 700, nullptr);
     if (dirty) g_cfg.save();
@@ -475,13 +483,19 @@ bool init(HWND notify) {
 static void unhook() { for (auto& s : g_hooked) s.ctl->UnregisterAudioSessionNotification(g_events.Get()); g_hooked.clear(); }
 static void dropManagers() { for (auto& [k, m] : g_mgrs) if (m.reg) m.mgr->UnregisterSessionNotification(g_events.Get()); g_mgrs.clear(); }
 
+static bool g_open = true;                         // is an app we wait for open right now?
 int repair() {
     bool dirty = false; settleLoad();
+    if (g_cfg.parks.empty() && (g_cfg.anyParked() || !g_settle.empty())) {       // only apps left, and none of them open: nothing to do yet
+        bool work = false; std::set<wstring> open; for (auto& p : processes()) open.insert(p.exe);
+        for (auto& [k, c] : g_cfg.apps) if (c.parked || c.settle) work |= open.count(lower(stem(c.path))) || g_touched.count(k);
+        g_open = work; if (!work) return REPAIR_WAIT;
+    } else g_open = true;
     for (auto& [k, c] : g_cfg.apps) if (c.parked && unpark(k, c)) dirty = true;
-    if (!g_settle.empty()) { settle(dirty ? 1000 : 0); dirty = true; }
+    if (!g_settle.empty()) { const size_t n = g_settle.size(); settle(dirty ? 1000 : 0); dirty |= g_settle.size() != n; }
     for (auto& k : std::set<wstring>(g_settle)) if (g_touched.count(k)) {        // closed again, but Windows has the right volume for it now
         bool runs = false; wstring exe = lower(stem(g_cfg.apps[k].path)); for (auto& p : processes()) runs |= p.exe == exe;
-        if (!runs) settleDone(k);
+        if (!runs) { settleDone(k); dirty = true; }
     }
     int left = releaseParks(L"", dirty);
     if (dirty && !g_cfg.save()) return REPAIR_WAIT;
@@ -559,7 +573,7 @@ void refresh(bool open) {
     unhook(); apps = std::move(list);
     if (cfgNeedsWatch()) for (auto& a : apps) for (auto& s : a.s) if (SUCCEEDED(s.ctl->RegisterAudioSessionNotification(g_events.Get()))) g_hooked.push_back(s);
     if (dirty) g_cfg.save();
-    reconcile(); for (auto it = g_known.begin(); it != g_known.end();) it = ids.count(*it) ? std::next(it) : g_known.erase(it);
+    reconcile(); for (auto it = g_known.begin(); it != g_known.end();) it = ids.count(it->first) ? std::next(it) : g_known.erase(it);
     for (auto& d : outs) d.parking = g_cfg.parks.count(d.id) != 0;
     if (open) poll();
 }
@@ -589,7 +603,7 @@ void poll() {
     }
 }
 
-void checkVolumes() { for (auto& a : apps) { auto it = g_cfg.apps.find(a.key); if (it != g_cfg.apps.end() && it->second.parked) for (auto& s : a.s) adopt(a, it->second, s); } }
+void checkVolumes() { for (auto& a : apps) { auto it = g_cfg.apps.find(a.key); if (it != g_cfg.apps.end() && it->second.parked) adopt(a, it->second); } }
 
 AppCfg& cfgOf(App& a) {
     auto it = g_cfg.apps.find(a.key);
@@ -656,6 +670,6 @@ void resetApp(const wstring& key) {
 
 const Device* defOut() { for (auto& d : outs) if (d.def) return &d; return nullptr; }
 const Device* defIn() { for (auto& d : ins) if (d.def) return &d; return nullptr; }
-bool settling() { return !g_settle.empty(); }
+bool settling() { return !g_settle.empty() && g_open; }
 int engineCount() { return (int)g_engines.size(); }
 }

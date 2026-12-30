@@ -63,6 +63,7 @@ bool Config::load(bool forRepair) {
     int n = MultiByteToWideChar(CP_UTF8, 0, raw.data(), (int)raw.size(), nullptr, 0);
     wstring t(n, 0); MultiByteToWideChar(CP_UTF8, 0, raw.data(), (int)raw.size(), &t[0], n);
     for (auto& line : split(t, L'\n')) {
+        if (!line.empty() && line.back() == L'\r') line.pop_back();          // edited by hand on Windows
         auto v = split(line, L'\t');
         if (v[0] == L"app" && v.size() >= 13 + BANDS) {
             AppCfg a; a.name = v[2]; a.path = v[3]; a.preset = v[4];
