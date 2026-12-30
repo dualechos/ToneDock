@@ -72,6 +72,7 @@ Apps without EQ or boost keep playing the normal way.
 
 Good to know:
 
+- **EQ and boost are new.** They passed the measurements in `tests`, but have not been tried with many real apps yet. If one crackles, echoes or goes quiet, turn its EQ off and please open an issue.
 - **It needs one spare output**, for example an unused S/PDIF or monitor output. The panel shows which one is in use. With only one output everything else still works, EQ and boost do not.
 - ToneDock avoids your main device, your calls device, outputs that are playing something, and anything Windows reports as headphones. Windows does not always describe devices correctly. If it picks the wrong one, choose another under Settings, or right-click your headphones and pick "Show as headphones".
 - **Try EQ and boost at a low volume first.** The limiter stops distortion, it does not protect your ears.
