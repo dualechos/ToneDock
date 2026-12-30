@@ -10,8 +10,8 @@ rem Work files hold local folder names, so they stay out of the project folder.
 set "OBJ=%TEMP%\ToneDockBuild"
 if not exist build mkdir build
 if not exist "%OBJ%" mkdir "%OBJ%"
-set "CF=/nologo /std:c++17 /EHsc /W3 /O2 /GL /Gy /MT /GS /guard:cf /utf-8 /DNDEBUG "
-set "LF=/link /LTCG /OPT:REF /OPT:ICF /guard:cf /DYNAMICBASE /HIGHENTROPYVA /CETCOMPAT /DEPENDENTLOADFLAG:0x800"
+set "CF=/nologo /std:c++17 /EHsc /W3 /O2 /GL /Gy /MT /GS /guard:cf /utf-8 /DNDEBUG /Brepro /experimental:deterministic "/pathmap:%CD%=." "
+set "LF=/link /Brepro /LTCG /OPT:REF /OPT:ICF /guard:cf /DYNAMICBASE /HIGHENTROPYVA /CETCOMPAT /DEPENDENTLOADFLAG:0x800"
 set "LIBS=ole32.lib runtimeobject.lib mmdevapi.lib avrt.lib user32.lib gdi32.lib shell32.lib advapi32.lib dwmapi.lib d2d1.lib dwrite.lib version.lib uuid.lib propsys.lib"
 if "%1"=="test" (
   cl %CF% "/Fo%OBJ%\\" /Febuild\enginetest.exe tests\enginetest.cpp src\engine.cpp %LF% %LIBS%

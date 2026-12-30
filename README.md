@@ -61,6 +61,9 @@ Needs Windows 11, Microsoft's C++ Build Tools and the Windows SDK.
     build.cmd           builds ToneDock.exe
     build.cmd test      builds build\enginetest.exe, which measures the EQ on an output you name (it mutes it first)
 
+The build is repeatable: with the same compiler and SDK version, the same code gives the same file, byte for byte. Each release lists its
+SHA-256 and the versions used, so you can build that tag yourself and compare.
+
 The icon is rendered by `icon\make_icon_blender.py` in Blender and packed by `tools\make-icon.ps1`.
 
 The pictures on this page: `build.cmd screens` draws the app with made-up data, `graphics\make_backdrops.py` renders the background in Blender,
